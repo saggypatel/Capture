@@ -2,7 +2,7 @@
 
 Capture is a lightweight native macOS menu-bar screenshot utility inspired by the Windows Snipping Tool.
 
-**Beta:** `0.1.0`  
+**Beta:** `0.1.0`
 **Platform:** Apple silicon macOS 13 or newer  
 **License:** MIT
 
