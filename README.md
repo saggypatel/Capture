@@ -2,7 +2,7 @@
 
 Capture is a lightweight native macOS menu-bar screenshot utility inspired by the Windows Snipping Tool.
 
-**Beta:** `0.0.1`  
+**Beta:** `0.1.0`  
 **Platform:** Apple silicon macOS 13 or newer  
 **License:** MIT
 
@@ -19,6 +19,10 @@ Press `⌘⇧S`, drag across an area, and Capture copies the selected image to t
 - System or in-app notification for every capture
 - Preview window with Copy, Save As, and Reveal in Finder actions
 - Preference and permission status panel
+- Annotation tools: pen, highlighter, arrow, rectangle, ellipse, text, blur/redaction
+- Eyedropper color picker with a live color swatch
+- Undo and clear controls
+- Background preview styles: original, white, black, gradient
 - Small ad-hoc-signed binary with no third-party runtime dependencies
 
 ## Requirements
@@ -179,6 +183,17 @@ Capture/
 └── README.md
 ```
 
+## Editing captures
+
+Open a capture from a notification or Recent Captures to enter the preview and annotation editor.
+
+- Choose Pen or Highlight, then drag over the image.
+- Add arrows, rectangles, ellipses, text, or a blur/redaction area.
+- Use Color to choose a swatch, or the eyedropper tool to sample pixels from the capture.
+- Undo individual annotations or clear all annotations.
+- Choose Original, White, Black, or Gradient as a preview/background style.
+- Copy Again and Save As… export the annotated result. Reveal in Finder opens the most recently saved file.
+
 ## Beta status
 
-This is beta `0.0.1`. It may have issues with Screen Recording permission identity because it is ad-hoc signed for local builds. Test permission, notifications, Retina scaling, and multi-display capture on a machine before distributing builds.
+This is beta `0.1.0`. Annotation and background tools are new and may need tuning across Retina resolutions and different display scales. The app may also have issues with Screen Recording permission identity because it is ad-hoc signed for local builds. Test permission, notifications, Retina scaling, and multi-display capture on a machine before distributing builds.
