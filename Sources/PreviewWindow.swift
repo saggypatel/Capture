@@ -20,14 +20,32 @@ final class AnnotationView: NSView {
 
     override var isFlipped: Bool { false }
 
+    private var fittedImageRect: CGRect {
+        guard let image = baseImage, bounds.width > 0, bounds.height > 0 else { return bounds }
+        let imageSize = CGSize(width: image.width, height: image.height)
+        let scale = min(bounds.width / imageSize.width, bounds.height / imageSize.height)
+        let size = CGSize(width: imageSize.width * scale, height: imageSize.height * scale)
+        return CGRect(x: (bounds.width - size.width) / 2,
+                      y: (bounds.height - size.height) / 2,
+                      width: size.width,
+                      height: size.height)
+    }
+
+    private func pointInsideFittedImage(_ point: NSPoint) -> Bool {
+        fittedImageRect.contains(point)
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard let image = baseImage else { return }
         guard let context = NSGraphicsContext.current?.cgContext else { return }
 
+        // Fit the image into the view while preserving aspect ratio. Store the fitted
+        // rectangle so mouse coordinates, annotations, and export use the same mapping.
+        let fitted = fittedImageRect
         context.saveGState()
         context.interpolationQuality = .high
-        context.draw(image, in: bounds)
+        context.draw(image, in: fitted)
         context.restoreGState()
 
         for action in actions + (inProgress.map { [$0] } ?? []) {
@@ -58,9 +76,9 @@ final class AnnotationView: NSView {
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
 
-        let viewRect = CGRect(origin: .zero, size: bounds.size)
+        let viewRect = fittedImageRect
         for action in actions {
-            action.draw(in: context, imagePixelSize: CGSize(width: width, height: height), viewSize: viewRect.size, renderingPixels: true)
+            action.draw(in: context, imagePixelSize: CGSize(width: width, height: height), viewSize: viewRect.size, viewOrigin: viewRect.origin, renderingPixels: true)
         }
 
         guard let result = context.makeImage() else { return nil }
@@ -70,7 +88,9 @@ final class AnnotationView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        let point = convert(event.locationInWindow, from: nil)
+        let rawPoint = convert(event.locationInWindow, from: nil)
+        guard pointInsideFittedImage(rawPoint) else { return }
+        let point = clampedPoint(rawPoint)
         dragStart = point
         dragPoint = point
 
@@ -92,14 +112,14 @@ final class AnnotationView: NSView {
 
     override func mouseDragged(with event: NSEvent) {
         guard isDragging else { return }
-        dragPoint = convert(event.locationInWindow, from: nil)
+        dragPoint = clampedPoint(convert(event.locationInWindow, from: nil))
         updateInProgress()
         needsDisplay = true
     }
 
     override func mouseUp(with event: NSEvent) {
         guard isDragging, var action = inProgress else { return }
-        dragPoint = convert(event.locationInWindow, from: nil)
+        dragPoint = clampedPoint(convert(event.locationInWindow, from: nil))
         action.end = dragPoint
         if action.points.count >= 2 || abs(action.end.x - action.start.x) >= 2 || abs(action.end.y - action.start.y) >= 2 {
             actions.append(action)
@@ -137,10 +157,17 @@ final class AnnotationView: NSView {
         inProgress = action
     }
 
+    private func clampedPoint(_ point: NSPoint) -> NSPoint {
+        let rect = fittedImageRect
+        return NSPoint(x: min(max(point.x, rect.minX), rect.maxX),
+                       y: min(max(point.y, rect.minY), rect.maxY))
+    }
+
     private func sampleColor(at point: NSPoint) {
         guard let image = baseImage else { return }
-        let pixelX = Int((point.x / bounds.width * CGFloat(image.width)).rounded(.down))
-        let pixelY = Int(((bounds.height - point.y) / bounds.height * CGFloat(image.height)).rounded(.down))
+        let rect = fittedImageRect
+        let pixelX = Int(((point.x - rect.minX) / rect.width * CGFloat(image.width)).rounded(.down))
+        let pixelY = Int(((point.y - rect.minY) / rect.height * CGFloat(image.height)).rounded(.down))
         guard pixelX >= 0, pixelX < image.width, pixelY >= 0, pixelY < image.height else { return }
 
         let space = CGColorSpaceCreateDeviceRGB()
@@ -189,10 +216,17 @@ struct AnnotationAction {
         self.text = text; self.color = color; self.width = width
     }
 
-    func draw(in context: CGContext, imagePixelSize: CGSize, viewSize: CGSize, renderingPixels: Bool = false) {
+    func draw(in context: CGContext, imagePixelSize: CGSize, viewSize: CGSize, viewOrigin: NSPoint = .zero, renderingPixels: Bool = false) {
         let scaleX = renderingPixels ? imagePixelSize.width / viewSize.width : 1
         let scaleY = renderingPixels ? imagePixelSize.height / viewSize.height : 1
-        let convertPoint: (NSPoint) -> CGPoint = { NSPoint(x: $0.x * scaleX, y: (viewSize.height - $0.y) * scaleY) }
+        let convertPoint: (NSPoint) -> CGPoint = { point in
+            let px = point.x - viewOrigin.x
+            let py = point.y - viewOrigin.y
+            if renderingPixels {
+                return CGPoint(x: px * scaleX, y: py * scaleY)
+            }
+            return CGPoint(x: px, y: py)
+        }
 
         context.saveGState()
         context.setLineWidth(width * (renderingPixels ? min(scaleX, scaleY) : 1))
@@ -230,7 +264,12 @@ struct AnnotationAction {
                 let fontSize = 18 * (renderingPixels ? min(scaleX, scaleY) : 1)
                 let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.boldSystemFont(ofSize: fontSize), .foregroundColor: color]
                 let point = convertPoint(start)
-                (text as NSString).draw(at: NSPoint(x: point.x, y: point.y - fontSize), withAttributes: attrs)
+                context.saveGState()
+                context.textMatrix = .identity
+                context.translateBy(x: 0, y: point.y)
+                context.scaleBy(x: 1, y: -1)
+                (text as NSString).draw(at: NSPoint(x: point.x, y: -fontSize), withAttributes: attrs)
+                context.restoreGState()
             }
         case .blur:
             let rect = rectFromPoints(convertPoint(start), convertPoint(end))

@@ -1,0 +1,46 @@
+#!/bin/bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+cd "$PROJECT_DIR"
+
+failures=0
+pass() { printf 'PASS: %s\n' "$1"; }
+fail() { printf 'FAIL: %s\n' "$1" >&2; failures=$((failures + 1)); }
+
+if "$SCRIPT_DIR/build.sh" >/tmp/capture-build.log 2>&1; then
+    pass "builds Capture.app"
+else
+    fail "build.sh"
+    cat /tmp/capture-build.log >&2
+fi
+
+APP="$PROJECT_DIR/build/Capture.app"
+[[ -x "$APP/Contents/MacOS/Capture" ]] && pass "executable exists" || fail "executable exists"
+[[ -f "$APP/Contents/Info.plist" ]] && pass "Info.plist exists" || fail "Info.plist exists"
+[[ -f "$APP/Contents/Resources/AppIcon.icns" ]] && pass "app icon exists" || fail "app icon exists"
+[[ -f "$APP/Contents/Resources/MenuBarIcon.png" ]] && pass "menu-bar icon exists" || fail "menu-bar icon exists"
+
+if plutil -lint "$APP/Contents/Info.plist" >/dev/null 2>&1; then pass "Info.plist parses"; else fail "Info.plist parses"; fi
+if /usr/bin/codesign --verify --deep --strict "$APP" >/dev/null 2>&1; then pass "bundle signature verifies"; else fail "bundle signature verifies"; fi
+
+LSUI=$(plutil -extract LSUIElement raw -o - "$APP/Contents/Info.plist" 2>/dev/null || true)
+[[ "$LSUI" == "true" ]] && pass "LSUIElement=true" || fail "LSUIElement=true"
+
+for symbol in "enum AnnotationTool" "fittedImageRect" "renderedData" "@objc private func copyAgain" "@objc private func saveAsAction" "@objc private func backgroundChanged"; do
+    if grep -q "$symbol" Sources/PreviewWindow.swift; then pass "annotation symbol: $symbol"; else fail "annotation symbol: $symbol"; fi
+done
+
+if grep -R "open build/Capture.app\|open \".*Capture.app\"" -n scripts test 2>/dev/null >/dev/null; then
+    fail "test/build scripts must not launch the app"
+else
+    pass "test/build scripts do not launch the app"
+fi
+
+if [[ $failures -gt 0 ]]; then
+    echo "\n$failures test(s) failed" >&2
+    exit 1
+fi
+
+echo "\nAll Capture pre-release checks passed."
