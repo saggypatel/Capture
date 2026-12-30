@@ -8,6 +8,12 @@ Capture is a lightweight native macOS menu-bar screenshot utility inspired by th
 
 Press `⌘⇧S`, drag across an area, and Capture copies the selected image to the clipboard. Captures can also be saved manually or automatically when auto-save is enabled in Preferences.
 
+## App demo
+
+![Capture Studio screenshot showing an open capture with the floating annotation toolbar](docs/images/capture-studio-demo.jpg)
+
+*Capture Studio with the adaptive Studio background and floating annotation toolbar.*
+
 ## Features
 
 - Native AppKit menu-bar app with no Dock icon
