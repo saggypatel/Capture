@@ -17,12 +17,12 @@ Press `⌘⇧S`, drag across an area, and Capture copies the selected image to t
 - Optional PNG auto-save; disabled by default
 - Recent captures stored only during the current app session
 - System or in-app notification for every capture
-- Preview window with Copy, Save As, and Reveal in Finder actions
-- Preference and permission status panel
-- Annotation tools: pen, highlighter, arrow, rectangle, ellipse, text, blur/redaction
-- Eyedropper color picker with a live color swatch
-- Undo and clear controls
-- Background preview styles: original, white, black, gradient
+- Capture Studio editor with a floating, icon-based annotation toolbar
+- Annotation tools: pen, highlighter, arrow, rectangle, ellipse, inline text, Gaussian blur, and pixelate redaction
+- Adaptive Studio, white, black, and original presentation backgrounds
+- Shared preview/export renderer with rounded image framing and exportable presentation backgrounds
+- Eyedropper color picker, adjustable stroke width, undo, and redo
+- Copy, Save As, and Reveal in Finder actions
 - Small ad-hoc-signed binary with no third-party runtime dependencies
 
 ## Requirements
@@ -185,14 +185,15 @@ Capture/
 
 ## Editing captures
 
-Open a capture from a notification or Recent Captures to enter the preview and annotation editor.
+Open a capture from a notification or Recent Captures to enter Capture Studio.
 
-- Choose Pen or Highlight, then drag over the image.
-- Add arrows, rectangles, ellipses, text, or a blur/redaction area.
-- Use Color to choose a swatch, or the eyedropper tool to sample pixels from the capture.
-- Undo individual annotations or clear all annotations.
-- Choose Original, White, Black, or Gradient as a preview/background style.
-- Copy Again and Save As… export the annotated result. Reveal in Finder opens the most recently saved file.
+- Pick a drawing tool from the floating toolbar, then drag on the screenshot. Tooltips show keyboard shortcuts; for example, `P` selects Pen, `T` selects Text, and `B` selects Blur.
+- Text is entered directly on the canvas. Press Return to commit or Escape to cancel.
+- Blur and Pixelate create real image redactions; their effect is applied to the exported pixels.
+- Set annotation color and stroke width in the toolbar. Use the eyedropper to sample a color from the capture.
+- `⌘Z` undoes and `⌘⇧Z` redoes; use the toolbar's Clear button to remove annotations.
+- Studio uses a screenshot-adaptive gradient and a rounded, shadowed image card. White, Black, and Original are alternate presentation styles.
+- Copy and Save As… export the annotated result. Studio/White/Black include their presentation background in the exported PNG; Original exports at the screenshot's original dimensions. Reveal opens the last saved file in Finder.
 
 ## Beta status
 

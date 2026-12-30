@@ -9,11 +9,12 @@ failures=0
 pass() { printf 'PASS: %s\n' "$1"; }
 fail() { printf 'FAIL: %s\n' "$1" >&2; failures=$((failures + 1)); }
 
-if "$SCRIPT_DIR/build.sh" >/tmp/capture-build.log 2>&1; then
+BUILD_LOG="${TMPDIR%/}/capture-build.log"
+if "$SCRIPT_DIR/build.sh" >"$BUILD_LOG" 2>&1; then
     pass "builds Capture.app"
 else
     fail "build.sh"
-    cat /tmp/capture-build.log >&2
+    cat "$BUILD_LOG" >&2
 fi
 
 APP="$PROJECT_DIR/build/Capture.app"
@@ -28,8 +29,19 @@ if /usr/bin/codesign --verify --deep --strict "$APP" >/dev/null 2>&1; then pass 
 LSUI=$(plutil -extract LSUIElement raw -o - "$APP/Contents/Info.plist" 2>/dev/null || true)
 [[ "$LSUI" == "true" ]] && pass "LSUIElement=true" || fail "LSUIElement=true"
 
-for symbol in "enum AnnotationTool" "fittedImageRect" "renderedData" "@objc private func copyAgain" "@objc private func saveAsAction" "@objc private func backgroundChanged"; do
-    if grep -q "$symbol" Sources/PreviewWindow.swift; then pass "annotation symbol: $symbol"; else fail "annotation symbol: $symbol"; fi
+for symbol in \
+    "enum AnnotationTool" \
+    "enum StudioBackground" \
+    "enum CaptureRenderer" \
+    "normalized image coordinates" \
+    "CIGaussianBlur" \
+    "CIPixellate" \
+    "InlineTextField" \
+    "renderExport" \
+    "@objc private func copyAgain" \
+    "@objc private func saveAsAction" \
+    "@objc private func backgroundChanged"; do
+    if grep -q "$symbol" Sources/PreviewWindow.swift; then pass "editor feature: $symbol"; else fail "editor feature: $symbol"; fi
 done
 
 if grep -R "open build/Capture.app\|open \".*Capture.app\"" -n scripts test 2>/dev/null >/dev/null; then
@@ -39,8 +51,8 @@ else
 fi
 
 if [[ $failures -gt 0 ]]; then
-    echo "\n$failures test(s) failed" >&2
+    printf '\n%d test(s) failed\n' "$failures" >&2
     exit 1
 fi
 
-echo "\nAll Capture pre-release checks passed."
+printf '\nAll Capture pre-release checks passed.\n'
