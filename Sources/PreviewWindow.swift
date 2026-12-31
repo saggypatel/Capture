@@ -106,10 +106,21 @@ enum CaptureRenderer {
 
         guard let context = makeBitmapContext(width: width, height: height) else { return nil }
         context.draw(renderedImage, in: imageBounds)
-        for action in actions where action.kind != .blur && action.kind != .pixelate {
+        for action in actions where action.kind != .blur && action.kind != .pixelate && action.kind != .privacyRedaction {
             action.draw(in: context, targetRect: imageBounds)
         }
-        return context.makeImage()
+        guard let annotatedImage = context.makeImage() else { return nil }
+
+        // Flatten masks last so marks or text cannot cover them. This is also the same
+        // opaque-pixel redactor exercised by the Privacy Pass tests.
+        let masks = actions.filter { $0.kind == .privacyRedaction }.map { action in
+            PrivacyFinding(bounds: CGRect(x: min(action.start.x, action.end.x),
+                                          y: min(action.start.y, action.end.y),
+                                          width: abs(action.end.x - action.start.x),
+                                          height: abs(action.end.y - action.start.y)),
+                           categories: [], confidence: 1)
+        }
+        return masks.isEmpty ? annotatedImage : (PrivacyRedactor.apply(masks, to: annotatedImage) ?? annotatedImage)
     }
 
     static func renderExport(_ image: CGImage, background: StudioBackground, paletteImage: CGImage? = nil) -> Data? {
@@ -215,6 +226,8 @@ final class AnnotationView: NSView {
     private var isDragging = false
     private var renderedImage: CGImage?
     private var inlineTextField: InlineTextField?
+    private var privacyPreviewFindings: [PrivacyFinding] = []
+    private(set) var contentRevision: UInt64 = 0
 
     override var isFlipped: Bool { false }
     override var acceptsFirstResponder: Bool { true }
@@ -237,6 +250,20 @@ final class AnnotationView: NSView {
         guard baseImage != nil, let renderedImage = renderedContent else { return }
         let imageRect = fittedImageRect
         CaptureRenderer.drawCard(renderedImage, in: imageRect, context: context)
+        for finding in privacyPreviewFindings {
+            let rect = CGRect(x: imageRect.minX + finding.bounds.minX * imageRect.width,
+                              y: imageRect.minY + finding.bounds.minY * imageRect.height,
+                              width: finding.bounds.width * imageRect.width,
+                              height: finding.bounds.height * imageRect.height)
+            context.saveGState()
+            context.setFillColor(NSColor.systemOrange.withAlphaComponent(0.22).cgColor)
+            context.fill(rect)
+            context.setStrokeColor(NSColor.systemOrange.cgColor)
+            context.setLineWidth(2)
+            context.setLineDash(phase: 0, lengths: [5, 3])
+            context.stroke(rect)
+            context.restoreGState()
+        }
         if let inProgress {
             if inProgress.kind == .blur || inProgress.kind == .pixelate {
                 let rect = inProgress.pixelRect(width: max(1, Int(imageRect.width)), height: max(1, Int(imageRect.height)))
@@ -264,6 +291,7 @@ final class AnnotationView: NSView {
 
     private func invalidateRenderedImage() {
         renderedImage = nil
+        contentRevision &+= 1
     }
 
     func undo() {
@@ -285,12 +313,39 @@ final class AnnotationView: NSView {
         actions.removeAll()
         redoActions.removeAll()
         inProgress = nil
+        privacyPreviewFindings.removeAll()
         invalidateRenderedImage()
+        needsDisplay = true
+    }
+
+    func setPrivacyPreviewFindings(_ findings: [PrivacyFinding]) {
+        privacyPreviewFindings = findings
         needsDisplay = true
     }
 
     func commitInlineText() {
         if let inlineTextField { inlineTextField.onCommit?(inlineTextField.stringValue) }
+    }
+
+    func flattenedContentImage() -> CGImage? {
+        commitInlineText()
+        return renderedContent
+    }
+
+    func addPrivacyRedactions(_ findings: [PrivacyFinding]) {
+        guard !findings.isEmpty else { return }
+        for finding in findings {
+            let rect = finding.bounds.standardized.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+            guard !rect.isNull, rect.width > 0, rect.height > 0 else { continue }
+            actions.append(AnnotationAction(kind: .privacyRedaction,
+                                            start: NSPoint(x: rect.minX, y: rect.minY),
+                                            end: NSPoint(x: rect.maxX, y: rect.maxY),
+                                            color: .black, width: 0))
+        }
+        redoActions.removeAll()
+        privacyPreviewFindings.removeAll()
+        invalidateRenderedImage()
+        needsDisplay = true
     }
 
     func renderedData() -> Data? {
@@ -480,7 +535,7 @@ private final class InlineTextField: NSTextField {
     }
 }
 
-enum AnnotationKind { case pen, highlighter, arrow, rectangle, ellipse, text, blur, pixelate }
+enum AnnotationKind { case pen, highlighter, arrow, rectangle, ellipse, text, blur, pixelate, privacyRedaction }
 
 struct AnnotationAction {
     var kind: AnnotationKind
@@ -579,6 +634,9 @@ struct AnnotationAction {
             CTLineDraw(line, context)
         case .blur, .pixelate:
             break // Rendered by CaptureRenderer before vector annotations.
+        case .privacyRedaction:
+            context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+            context.fill(rectFromPoints(map(start), map(end)))
         }
         context.restoreGState()
     }
@@ -603,6 +661,7 @@ final class PreviewController: NSObject, NSWindowDelegate {
     private var colorWell: NSColorWell?
     private var backgroundSegment: NSSegmentedControl?
     private var toolButtons: [AnnotationTool: NSButton] = [:]
+    private var privacyPassController: PrivacyPassWindowController?
     private var currentItem: CaptureItem?
     private var copyResetWorkItem: DispatchWorkItem?
 
@@ -673,6 +732,8 @@ final class PreviewController: NSObject, NSWindowDelegate {
         backgrounds.selectedSegment = StudioBackground.studio.rawValue
         backgrounds.controlSize = .small
 
+        let privacyButton = makeActionButton(title: "Privacy", symbol: "checkmark.shield", action: #selector(privacyPassAction))
+        privacyButton.toolTip = "Scan locally for sensitive text and make a reviewed safe copy"
         let copyButton = makeActionButton(title: "Copy", symbol: "doc.on.doc", action: #selector(copyAgain))
         let saveButton = makeActionButton(title: "Save…", symbol: "square.and.arrow.down", action: #selector(saveAsAction))
         let revealButton = makeActionButton(title: "Reveal", symbol: "folder", action: #selector(revealAction))
@@ -681,7 +742,7 @@ final class PreviewController: NSObject, NSWindowDelegate {
 
         let headerSpacer = NSView()
         headerSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let header = NSStackView(views: [titleStack, headerSpacer, backgrounds, copyButton, saveButton, revealButton])
+        let header = NSStackView(views: [titleStack, headerSpacer, backgrounds, privacyButton, copyButton, saveButton, revealButton])
         header.translatesAutoresizingMaskIntoConstraints = false
         header.orientation = .horizontal
         header.alignment = .centerY
@@ -891,6 +952,15 @@ final class PreviewController: NSObject, NSWindowDelegate {
     @objc private func undoAnnotation() { annotationView?.undo(); window?.makeFirstResponder(annotationView) }
     @objc private func redoAnnotation() { annotationView?.redo(); window?.makeFirstResponder(annotationView) }
     @objc private func clearAnnotations() { annotationView?.clearAnnotations(); window?.makeFirstResponder(annotationView) }
+
+    @objc private func privacyPassAction() {
+        guard let annotationView else { return }
+        if privacyPassController == nil { privacyPassController = PrivacyPassWindowController() }
+        privacyPassController?.show(annotationView: annotationView) { [weak self] in
+            guard let data = self?.annotationView?.renderedData() else { return false }
+            return Clipboard.copy(pngData: data)
+        }
+    }
 
     @objc private func copyAgain() {
         guard let item = itemForCurrentSelection() else { return }

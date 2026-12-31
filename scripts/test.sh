@@ -44,6 +44,28 @@ for symbol in \
     if grep -q "$symbol" Sources/PreviewWindow.swift; then pass "editor feature: $symbol"; else fail "editor feature: $symbol"; fi
 done
 
+for symbol in "PrivacyScanner.scan" "detectSensitiveCategories" "enum PrivacyRedactor" "addPrivacyRedactions" "Safe Copy" "contentRevision"; do
+    if grep -q "$symbol" Sources/PrivacyScan.swift Sources/PrivacyPassWindow.swift Sources/PreviewWindow.swift; then
+        pass "privacy pass feature: $symbol"
+    else
+        fail "privacy pass feature: $symbol"
+    fi
+done
+
+source "$SCRIPT_DIR/toolchain.sh"
+PRIVACY_TEST_DIR="$(mktemp -d "${TMPDIR%/}/capture-privacy-test.XXXXXX")"
+trap 'rm -rf "$PRIVACY_TEST_DIR"' EXIT
+PRIVACY_TEST_BINARY="$PRIVACY_TEST_DIR/privacy-pass-tests"
+PRIVACY_TEST_LOG="$PRIVACY_TEST_DIR/test.log"
+if swift_build_executable "$PRIVACY_TEST_BINARY" "$PROJECT_DIR/Sources/PrivacyScan.swift" "$PROJECT_DIR/Tests/PrivacyPassTests.swift" >"$PRIVACY_TEST_LOG" 2>&1 \
+    && "$PRIVACY_TEST_BINARY" >>"$PRIVACY_TEST_LOG" 2>&1; then
+    cat "$PRIVACY_TEST_LOG"
+    pass "Privacy Pass unit and local OCR tests"
+else
+    cat "$PRIVACY_TEST_LOG" >&2
+    fail "Privacy Pass unit and local OCR tests"
+fi
+
 if grep -R "open build/Capture.app\|open \".*Capture.app\"" -n scripts test 2>/dev/null >/dev/null; then
     fail "test/build scripts must not launch the app"
 else

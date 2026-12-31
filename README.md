@@ -28,6 +28,8 @@ Press `⌘⇧S`, drag across an area, and Capture copies the selected image to t
 - Adaptive Studio, white, black, and original presentation backgrounds
 - Shared preview/export renderer with rounded image framing and exportable presentation backgrounds
 - Eyedropper color picker, adjustable stroke width, undo, and redo
+- On-device Privacy Pass for likely emails, phone numbers, payment cards, credentials, and sensitive URL parameters
+- Reviewable opaque redactions, a post-redaction OCR rescan, and a guarded Safe Copy action
 - Copy, Save As, and Reveal in Finder actions
 - Small ad-hoc-signed binary with no third-party runtime dependencies
 
@@ -174,6 +176,8 @@ Capture/
 │   ├── Models.swift
 │   ├── Notifications.swift
 │   ├── FallbackNotifier.swift
+│   ├── PrivacyScan.swift
+│   ├── PrivacyPassWindow.swift
 │   ├── PreviewWindow.swift
 │   └── PreferencesWindow.swift
 ├── Resources/
@@ -185,9 +189,20 @@ Capture/
 │   ├── generate-icons.sh
 │   ├── GenerateIcons.swift
 │   └── toolchain.sh
+├── Tests/
+│   └── PrivacyPassTests.swift
 ├── Makefile
 └── README.md
 ```
+
+## Privacy Pass
+
+Choose **Privacy** in Capture Studio to scan visible screenshot text with Apple's on-device Vision OCR. Candidate matches include email addresses, formatted phone numbers, Luhn-valid payment-card numbers, common API credentials, and URLs with sensitive query parameters. Recognized text is not shown in the review list or sent over the network.
+
+- Review candidate categories and confidence, then apply selected masks. Masks are opaque black and are burned into the flattened Safe Copy output; this is safer than blur or pixelation for secrets.
+- Capture rescans the flattened image before enabling **Safe Copy**. If likely sensitive text remains detectable, the safe-copy action stays disabled until it is reviewed and redacted.
+- OCR and pattern matching can miss text or produce false positives. Inspect the final image yourself; a clear scan is not a guarantee that an image is safe.
+- Safe Copy sanitizes the current clipboard image, not the original capture. Capture's normal flow has already copied the original; Privacy Pass cannot erase clipboard-manager history. The original remains in Recent Captures until Capture quits and, if auto-save was enabled, on disk. Regular **Copy** is unchanged and does not run this review gate.
 
 ## Editing captures
 
